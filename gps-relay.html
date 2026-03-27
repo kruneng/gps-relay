@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPS Relay</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Sarabun', sans-serif; }
+body { background: #0f172a; color: white; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
+.card { background: #1e293b; border-radius: 20px; padding: 30px 24px; text-align: center; max-width: 340px; width: 100%; box-shadow: 0 25px 50px rgba(0,0,0,0.5); }
+.icon { font-size: 3rem; margin-bottom: 16px; }
+h2 { font-size: 1.3rem; font-weight: 800; margin-bottom: 8px; }
+p { font-size: 0.88rem; color: #94a3b8; line-height: 1.6; margin-bottom: 20px; }
+.status { padding: 14px; border-radius: 12px; font-size: 0.9rem; font-weight: 700; margin-bottom: 16px; }
+.status.loading { background: #1d4ed8; color: #bfdbfe; }
+.status.success { background: #065f46; color: #6ee7b7; }
+.status.error   { background: #7f1d1d; color: #fca5a5; }
+.coords { font-size: 0.78rem; color: #64748b; margin-top: 8px; font-family: monospace; }
+.btn { background: linear-gradient(135deg,#f43f5e,#8b5cf6); color: white; border: none; width: 100%; padding: 14px; border-radius: 12px; font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 8px; }
+.btn:active { opacity: 0.8; }
+.btn-retry { background: #334155; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="icon" id="icon">📡</div>
+  <h2 id="title">กำลังขอตำแหน่ง GPS</h2>
+  <p id="desc">กรุณารอสักครู่ ระบบกำลังดึงพิกัดจากอุปกรณ์ของคุณ</p>
+  <div class="status loading" id="status">⏳ กำลังค้นหา...</div>
+  <div class="coords" id="coords"></div>
+  <button class="btn btn-retry" id="btnRetry" style="display:none" onclick="requestGPS()">🔄 ลองใหม่อีกครั้ง</button>
+  <button class="btn" id="btnSend" style="display:none" onclick="sendBack()">✅ ใช้พิกัดนี้</button>
+</div>
+
+<script>
+// รับ origin ของ parent window (index.php)
+// ควรเปลี่ยน ALLOWED_ORIGIN ให้ตรงกับ IP/domain ของเซิร์ฟเวอร์คุณ
+const ALLOWED_ORIGIN = '*'; // เปลี่ยนเป็น 'http://113.53.242.221' เพื่อความปลอดภัย
+
+let coords = null;
+
+function requestGPS() {
+  document.getElementById('icon').innerText = '📡';
+  document.getElementById('title').innerText = 'กำลังขอตำแหน่ง GPS';
+  document.getElementById('desc').innerText = 'กรุณาอนุญาตการเข้าถึงตำแหน่งเมื่อ browser ถาม';
+  document.getElementById('status').className = 'status loading';
+  document.getElementById('status').innerText = '⏳ กำลังค้นหา...';
+  document.getElementById('coords').innerText = '';
+  document.getElementById('btnRetry').style.display = 'none';
+  document.getElementById('btnSend').style.display = 'none';
+
+  if (!navigator.geolocation) {
+    showError('Browser ไม่รองรับ GPS');
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy };
+      showSuccess(coords);
+      // ส่งพิกัดกลับอัตโนมัติ
+      sendBack();
+    },
+    err => {
+      const msg = { 1: 'กรุณากด "อนุญาต" เมื่อ browser ถาม', 2: 'ไม่พบสัญญาณ GPS กรุณาเปิด GPS', 3: 'GPS หมดเวลา ลองใหม่อีกครั้ง' };
+      showError(msg[err.code] || 'ไม่สามารถดึงพิกัดได้');
+    },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+  );
+}
+
+function showSuccess(c) {
+  document.getElementById('icon').innerText = '✅';
+  document.getElementById('title').innerText = 'ได้รับพิกัดแล้ว';
+  document.getElementById('desc').innerText = 'กำลังส่งพิกัดกลับไปยังระบบลงเวลา...';
+  document.getElementById('status').className = 'status success';
+  document.getElementById('status').innerText = '📍 พิกัดพร้อมใช้งาน';
+  document.getElementById('coords').innerText =
+    'Lat: ' + c.latitude.toFixed(6) + '  |  Lng: ' + c.longitude.toFixed(6) +
+    '\nความแม่นยำ: ±' + Math.round(c.accuracy) + ' เมตร';
+  document.getElementById('btnSend').style.display = 'block';
+}
+
+function showError(msg) {
+  document.getElementById('icon').innerText = '❌';
+  document.getElementById('title').innerText = 'ไม่สามารถดึงพิกัดได้';
+  document.getElementById('desc').innerText = msg;
+  document.getElementById('status').className = 'status error';
+  document.getElementById('status').innerText = '⚠ ' + msg;
+  document.getElementById('btnRetry').style.display = 'block';
+}
+
+function sendBack() {
+  if (!coords) return;
+  // ส่งพิกัดกลับไปยัง parent window (index.php)
+  if (window.opener) {
+    window.opener.postMessage({ type: 'GPS_COORDS', ...coords }, ALLOWED_ORIGIN);
+    document.getElementById('desc').innerText = 'ส่งพิกัดสำเร็จ! ปิดหน้าต่างนี้ได้เลย';
+    setTimeout(() => window.close(), 1500);
+  } else if (window.parent !== window) {
+    window.parent.postMessage({ type: 'GPS_COORDS', ...coords }, ALLOWED_ORIGIN);
+  }
+}
+
+// เริ่มขอ GPS ทันที
+requestGPS();
+
+// รับคำสั่งจาก parent ถ้ามี
+window.addEventListener('message', e => {
+  if (e.data === 'REQUEST_GPS') requestGPS();
+});
+</script>
+</body>
+</html>
